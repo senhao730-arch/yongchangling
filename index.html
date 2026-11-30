@@ -1,0 +1,46 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>永昌陵 · 神道步行</title><style>*{box-sizing:border-box}body{margin:0;color:white;background:#333;font:15px system-ui}canvas{width:100vw;height:100vh;display:block;touch-action:none}footer{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#222d;border-radius:10px;padding:10px;display:flex;align-items:center;gap:10px;white-space:nowrap}button,input{accent-color:#cba771;font:inherit}button{border:0;border-radius:5px;padding:6px 10px;cursor:pointer}output{min-width:44px}@media(max-width:700px){footer{width:96%;flex-wrap:wrap}input{width:90px}}#stick{position:fixed;left:max(18px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));width:104px;height:104px;border-radius:50%;border:2px solid #ffffff99;background:#20221fc2;box-shadow:0 2px 9px #0004;display:grid;place-items:center;touch-action:none;user-select:none;cursor:grab}#stick:active{cursor:grabbing}#knob{width:40px;height:40px;border-radius:50%;background:#f2eee3;box-shadow:0 2px 6px #0006;pointer-events:none}@media(max-width:700px){footer{left:auto;right:10px;bottom:12px;transform:none;width:calc(100% - 150px);max-width:330px;gap:5px}#status{white-space:normal}}</style><canvas id="scene"></canvas><div id="stick" title="拖动摇杆移动" aria-label="移动摇杆" role="group"><span id="knob"></span></div><footer><span id="status">载入实景…</span><input aria-label="沿路位置" id="station" type="range" min="-80" max="66" step=".1" value="-80"><output id="dist"></output><button onclick="camera.setPosition(4,30,-110);camera.lookAt(3,3,-210)">查看陵台</button><button id="overview">拉远查看</button></footer><script src="playcanvas.min.js"></script><script>
+const el=id=>document.getElementById(id), canvas=el('scene'), app=new pc.Application(canvas,{graphicsDeviceOptions:{antialias:true,alpha:false}});app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);app.setCanvasResolution(pc.RESOLUTION_AUTO);window.addEventListener('resize',()=>app.resizeCanvas());app.scene.ambientLight=new pc.Color(1,1,1);
+const camera=new pc.Entity();camera.addComponent('camera',{clearColor:new pc.Color(.66,.77,.84),fov:65,nearClip:.07,farClip:3000});app.root.addChild(camera);
+const heights=[[-80,5.51],[-70,5.04],[-60,4.61],[-50,4.20],[-40,3.77],[-35,3.56],[-30,3.35],[-25,3.17],[-20,2.99],[0,2.30],[20,1.63],[40,.98],[60,.33],[66,.17]];
+const roadEdges=[[-80,-7.6,7.1],[-60,-7.4,7.6],[-40,-7.0,7.9],[-20,-6.6,8.2],[0,-6.15,8.65],[20,-5.9,9.1],[40,-5.65,9.5],[60,-5.35,9.85],[66,-5.25,9.85]];
+let x=.872,y=-80,yaw=0,pitch=0,wide=false,drag=null;const keys=new Set();
+function bounds(s){let i=1;while(i<roadEdges.length-1&&roadEdges[i][0]<s)i++;const a=roadEdges[i-1],b=roadEdges[i],t=(s-a[0])/(b[0]-a[0]);return [a[1]+t*(b[1]-a[1]),a[2]+t*(b[2]-a[2])]}
+function altitude(s){let i=1;while(i<heights.length-1&&heights[i][0]<s)i++;const [a,h]=heights[i-1],[b,k]=heights[i];return h+(k-h)*(s-a)/(b-a)}
+function position(){const [left,right]=bounds(y);x=Math.max(left,Math.min(right,x));const h=altitude(y)+1.65;if(wide){camera.setPosition(x+40,h+40,-y+55);camera.lookAt(x,h,-y)}else{camera.setPosition(x,h,-y);camera.setEulerAngles(pitch,yaw,0)}el('station').value=y;el('dist').textContent=Math.round(y+80)+' m'}
+const controls={KeyW:[0,1],ArrowUp:[0,1],KeyS:[0,-1],ArrowDown:[0,-1],KeyA:[-1,0],ArrowLeft:[-1,0],KeyD:[1,0],ArrowRight:[1,0]};
+function walk(dt){
+ let side=stickX,forward=stickY;
+ for(const key of keys){side+=controls[key][0];forward+=controls[key][1]}
+ const length=Math.hypot(side,forward);if(!length)return;
+ const step=3*Math.min(.15,dt)/Math.max(1,length),angle=yaw*Math.PI/180;
+ x+=step*(side*Math.cos(angle)-forward*Math.sin(angle));
+ y=Math.max(-80,Math.min(66,y+step*(forward*Math.cos(angle)+side*Math.sin(angle))));
+ position()
+}
+window.addEventListener('keydown',e=>{if(controls[e.code]){keys.add(e.code);e.preventDefault()}});
+window.addEventListener('keyup',e=>keys.delete(e.code));
+const stick=el('stick'),knob=el('knob');
+let stickPointer=null,stickX=0,stickY=0;
+function resetStick(){
+ stickPointer=null;stickX=0;stickY=0;knob.style.transform=''
+}
+function steer(e){
+ if(e.pointerId!==stickPointer)return;
+ const rect=stick.getBoundingClientRect(),radius=(stick.clientWidth-knob.offsetWidth)/2;
+ const dx=e.clientX-rect.left-rect.width/2,dy=e.clientY-rect.top-rect.height/2;
+ const distance=Math.hypot(dx,dy),scale=Math.min(1,radius/(distance||1));
+ knob.style.transform='translate('+dx*scale+'px,'+dy*scale+'px)';
+ const speed=Math.max(0,(Math.min(distance/radius,1)-.1)/.9);
+ stickX=dx/(distance||1)*speed;stickY=-dy/(distance||1)*speed
+}
+stick.onpointerdown=e=>{
+ if(stickPointer!==null||e.button!==0)return;
+ e.preventDefault();stickPointer=e.pointerId;stick.setPointerCapture(e.pointerId);steer(e)
+};
+stick.onpointermove=steer;
+stick.onpointerup=stick.onpointercancel=stick.onlostpointercapture=e=>{if(e.pointerId===stickPointer)resetStick()};
+window.addEventListener('blur',()=>{keys.clear();resetStick()});
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY]};canvas.onlostpointercapture=()=>drag=null;canvas.onpointermove=e=>{if(!drag||wide)return;yaw-=(e.clientX-drag[0])*.2;pitch=Math.max(-85,Math.min(85,pitch-(e.clientY-drag[1])*.2));drag=[e.clientX,e.clientY];position()};el('station').oninput=e=>{y=Number(e.target.value);position()};el('overview').onclick=()=>{wide=!wide;el('overview').textContent=wide?'返回道路':'拉远查看';position()};
+app.on('update',walk);position();app.start();
+function display(data){const asset=new pc.Asset('神道','container',{url:URL.createObjectURL(new Blob([data])),filename:'road.glb'});app.assets.add(asset);asset.ready(()=>{const model=asset.resource.instantiateRenderEntity();const skins=new Map();for(const r of model.findComponents('render'))for(const instance of r.meshInstances){const photo=instance.material.emissiveMap||instance.material.diffuseMap;if(!skins.has(photo)){const stone=new pc.StandardMaterial();stone.diffuse.set(0,0,0);stone.emissive.set(1,1,1);stone.emissiveMap=photo;stone.useLighting=false;stone.update();skins.set(photo,stone)}instance.material=skins.get(photo)}app.root.addChild(model);window.walkModel=model;el('status').textContent='摇杆 / WASD 移动 · 拖动环顾'});asset.on('error',e=>el('status').textContent=String(e));app.assets.load(asset)}
+</script><script>(async()=>{const files=["model/000.bin", "model/001.bin", "model/002.bin", "model/003.bin", "model/004.bin", "model/005.bin", "model/006.bin", "model/007.bin", "model/008.bin", "model/009.bin", "model/010.bin", "model/011.bin", "model/012.bin", "model/013.bin", "model/014.bin", "model/015.bin", "model/016.bin"];const blocks=[];try{for(const file of files){const r=await fetch(file);if(!r.ok)throw Error(r.status+' '+file);blocks.push(await r.blob());el('status').textContent='正在载入模型 '+blocks.length+'/'+files.length}display(new Blob(blocks))}catch(e){el('status').textContent='载入失败 '+e.message}})()</script></html>
